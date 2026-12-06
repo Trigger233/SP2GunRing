@@ -13,7 +13,6 @@ namespace SP2GunRing
             // 在下面填玩家名字：
             "Ce2879",
             "NanakusaNazuna01",
-            "ludi"
         };
 
         static bool _banned;

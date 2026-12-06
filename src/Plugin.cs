@@ -116,7 +116,7 @@ namespace SP2GunRing
         }
     }
 
-    [BepInPlugin("sp2.gunring", "SP2 Gun Lead Ring", "0.13.9")]
+    [BepInPlugin("sp2.gunring", "SP2 Gun Lead Ring", "0.13.21")]
     public partial class GunRingPlugin : BaseUnityPlugin
     {
         // Gravy Mod Menu 会扫每个插件的静态字符串字段 GravyMenuTab，
@@ -133,6 +133,8 @@ namespace SP2GunRing
         static ConfigEntry<float> CMaxRange;
         static ConfigEntry<float> CMaxAngle;
         static ConfigEntry<float> CRingPx;
+        static ConfigEntry<float> CRingThickness;
+        static ConfigEntry<bool> CRingFXAA;
         static ConfigEntry<int> CStyle;
         static ConfigEntry<int> CModeInt;
         static ConfigEntry<bool> CDebugDraw;
@@ -145,12 +147,18 @@ namespace SP2GunRing
         static ConfigEntry<int> CClampR, CClampG, CClampB;
         static ConfigEntry<int> CAlpha;
         static ConfigEntry<bool> CGunCross;
+        static ConfigEntry<bool> CVelocityVector;
+        static ConfigEntry<int> CVelocityVectorPx;
+        static ConfigEntry<int> CVelocityVectorR, CVelocityVectorG, CVelocityVectorB;
+        static ConfigEntry<bool> CVelocityVectorRoll;
         static ConfigEntry<bool> CRingFollowsSpread;
         static ConfigEntry<int> CSpreadScale;
         static ConfigEntry<bool> CRollRotation;
         static ConfigEntry<bool> CFireSpin;
         static ConfigEntry<float> CSpinSpeed;
+        static ConfigEntry<float> CLeadSmooth;
         static ConfigEntry<bool> CAssistEnabled;
+        static ConfigEntry<KeyboardShortcut> CAssistToggleKey;
         static ConfigEntry<float> CToggleAssist;
         static ConfigEntry<float> CAssistMix;
         static ConfigEntry<int> CAssistMode;
@@ -408,6 +416,9 @@ namespace SP2GunRing
         float _spread;
         float _bulletLifetime = 3f;
         string _gunName = "";
+        int _lastAct3 = -1;
+        float _nextGunDiag;
+        string _lastGunDiag = "";
         Target _target;
         AircraftScript _fallback;
         int _lastScanTargets = -1;
@@ -528,6 +539,8 @@ namespace SP2GunRing
             return Vector3.zero;
         }
         Vector3 _lead;
+        Vector3 _leadSmooth;
+        bool _hasLeadSmooth;
         float _angleToLead;
         float _leadTime;
         static float _dbgNext;
@@ -542,6 +555,8 @@ namespace SP2GunRing
             CMaxRange = Config.Bind("General", "MaxRange", 4000f, "预留项；机炮环现在按“预测飞行时间 < 机枪 Lifetime”筛选 / legacy; gun ring now uses predicted time vs gun lifetime");
             CMaxAngle = Config.Bind("General", "MaxAngle", 25f, "目标偏离机头多少度内才选中 / selection cone (deg)");
             CRingPx = Config.Bind("Visual", "RingRadiusPx", 14f, "准心尺寸(像素) / reticle size in px");
+            CRingThickness = Config.Bind("Visual", "RingThickness", 1.5f, new ConfigDescription("环线粗细倍率，1=原版 / ring line thickness multiplier", new AcceptableValueRange<float>(0.5f, 4f)));
+            CRingFXAA = Config.Bind("Visual", "RingFXAA", true, "机炮环纹理抗锯齿（8x 超采样，等效 FXAA）/ reticle anti-aliasing (8x SSAA)");
             CStyle = Config.Bind("Visual", "Style", 0, new ConfigDescription("0=六条线 1=四条线 2=虚线圈 3=实心圆 4=十条线 5=皇牌空战大环 / reticle style", new AcceptableValueRange<int>(0, 5)));
             CDebugDraw = Config.Bind("Visual", "DebugDraw", true, "画出目标位置(蓝)与数值，排错用 / draw target marker + numbers");
             CModeInt = Config.Bind("Visual", "Mode", 0, new ConfigDescription("0=环钉在准心旁 1=环画在提前量点(额外显示机炮指向准心) / ring placement mode", new AcceptableValueRange<int>(0, 1)));
@@ -558,11 +573,20 @@ namespace SP2GunRing
             CClampB = Config.Bind("Color", "ClampedB", 51, "超限颜色 B / clamped blue");
             CAlpha = Config.Bind("Color", "Alpha", 240, "整体不透明度 0-255 / alpha");
             CGunCross = Config.Bind("Visual", "ShowGunCross", true, "Lead 模式下额外画一个准心显示当前机炮指向 / draw gun-direction cross in Lead mode");
+            CVelocityVector = Config.Bind("Visual", "ShowVelocityVector", true, "显示飞机速度矢量 / show aircraft velocity vector");
+            CVelocityVectorPx = Config.Bind("Visual", "VelocityVectorPx", 38, new ConfigDescription("速度矢量符号大小(像素) / velocity vector marker size px", new AcceptableValueRange<int>(16, 120)));
+            CVelocityVectorR = Config.Bind("Visual", "VelocityVectorR", 200, "速度矢量颜色 R / velocity vector red");
+            CVelocityVectorG = Config.Bind("Visual", "VelocityVectorG", 240, "速度矢量颜色 G / velocity vector green");
+            CVelocityVectorB = Config.Bind("Visual", "VelocityVectorB", 255, "速度矢量颜色 B / velocity vector blue");
+            CVelocityVectorRoll = Config.Bind("Visual", "VelocityVectorRoll", true, "速度矢量跟随玩家飞机滚转 / rotate velocity vector with aircraft roll");
             CRingFollowsSpread = Config.Bind("Visual", "RingFollowsSpread", true, "环大小随机炮散布自动放大(散布/初速) / scale ring with gun dispersion");
             CRollRotation = Config.Bind("Visual", "RollRotation", false, "机炮环/炮弹环随玩家飞机滚转 1:1 / rotate reticles with aircraft roll 1:1");
             CFireSpin = Config.Bind("Visual", "FireSpin", false, "按住机枪开火时准心旋转 / spin reticle while firing");
             CSpinSpeed = Config.Bind("Visual", "SpinSpeed", 180f, new ConfigDescription("开火旋转速度(度/秒)，角度自动取余 360 / spin speed in deg/sec, angle wrapped", new AcceptableValueRange<float>(0f, 1440f)));
+            CLeadSmooth = Config.Bind("Visual", "LeadSmooth", 0.35f, new ConfigDescription("提前量/准心平滑：0=不平滑，越大越跟手但抖动越少；多人目标跳动时调高 / lead smoothing factor, 0=raw", new AcceptableValueRange<float>(0f, 0.95f)));
+
             CAssistEnabled = Config.Bind("Assist", "Assist", true, "辅助瞄准总开关 / aim assist on/off");
+            CAssistToggleKey = Config.Bind("Assist", "ToggleKey", new KeyboardShortcut(KeyCode.F8), "快速切换辅助瞄准的快捷键 / quick toggle key for aim assist");
             CToggleAssist = Config.Bind("Assist", "ToggleAssist", 5f, new ConfigDescription("预瞄环与机头夹角小于该角度(度)时介入 / engage assist within this angle (deg)", new AcceptableValueRange<float>(0f, 45f)));
             CAssistMix = Config.Bind("Assist", "Mix", 0.35f, new ConfigDescription("吸附混合比例 0-1，最终 Pitch/Yaw 仍会夹到 ±1 / assist blend 0-1", new AcceptableValueRange<float>(0f, 1f)));
             CAssistMode = Config.Bind("Assist", "Mode", 0, new ConfigDescription("0=总是启用 1=只在按住开火(FireGuns)时启用 / 0=always, 1=only while firing", new AcceptableValueRange<int>(0, 1)));
@@ -862,6 +886,7 @@ namespace SP2GunRing
         {
             CheckBan();
             if (_banned) return;
+            CheckAssistHotkey();
             if (!_on) return;
 
             if (Time.unscaledTime >= _nextScan)
@@ -1140,27 +1165,36 @@ namespace SP2GunRing
 
             _target = null;
             // 第一优先：玩家自己选/锁定的目标（HUD 上那个括号）
+            bool aimingOn = true;
             if (_craft != null)
             {
                 try
                 {
                     TargetingSystem ts = _craft.TargetingSystem;
-                    bool aimingOn = ts == null || (int)ts.Mode != 0;
-                    if (aimingOn) { Target a = TargetOf(ts); if (a != null) { _target = a; _selectedSource = "player"; } }
-                    // 瞄准吊舱自带一套 TargetingSystem，锁定船只/地面目标常走这条
-                    if (_target == null)
+                    aimingOn = ts == null || (int)ts.Mode != 0;
+                    if (!aimingOn)
                     {
-                        Target b = TargetOf(PodSystem());
-                        if (b != null) { _target = b; _selectedSource = "pod"; }
-                    }
-                    if (_target == null && !aimingOn)
-                    {
+                        // 瞄准模式关闭时，目标/吊舱/机身当前目标全部作废；
+                        // 否则旧的 _target 会让机炮环继续画出来。
+                        _target = null;
+                        _fallback = null;
                         _selectedSource = "off";
                         _aimingOff = true;
                     }
+                    else
+                    {
+                        _aimingOff = false;
+                        Target a = TargetOf(ts);
+                        if (a != null) { _target = a; _selectedSource = "player"; }
+                        if (_target == null)
+                        {
+                            Target b = TargetOf(PodSystem());
+                            if (b != null) { _target = b; _selectedSource = "pod"; }
+                        }
+                    }
                 }
                 catch { }
-                if (_target == null)
+                if (aimingOn && _target == null)
                 {
                     try
                     {
@@ -1304,10 +1338,27 @@ namespace SP2GunRing
                 if (fi == null) return;
                 var list = fi.GetValue(_craft.GunManager) as IEnumerable;
                 if (list == null) return;
+                bool act3 = false;
+                try
+                {
+                    if (_craft.Controls != null)
+                    {
+                        PropertyInfo ap = _craft.Controls.GetType().GetProperty("Activate3", BindingFlags.Public | BindingFlags.Instance);
+                        if (ap != null) act3 = Convert.ToBoolean(ap.GetValue(_craft.Controls, null));
+                    }
+                }
+                catch { }
+                string diag = "";
                 foreach (object g in list)
                 {
                     if (g == null) continue;
+                    // 同一架飞机可能同时挂普通机炮和激光炮（用 Activate3 切换）。
+                    // 不能只按 MuzzleVelocity 选最快的炮：激光速度 3e8，
+                    // 会在普通机炮模式下也永远抢到辅助瞄准。
+                    bool active = GunActive(g);
                     float sp = SpeedOf(g);
+                    diag += " [" + g.GetType().Name + " grp=" + GunGroup(g) + " active=" + active + " v=" + sp.ToString("0") + "]";
+                    if (!active) continue;
                     if (sp <= _bulletSpeed) continue;
                     _bulletSpeed = sp;
                     _gun = g as Component;
@@ -1316,8 +1367,81 @@ namespace SP2GunRing
                     _spread = SpreadOf(g);
                     _bulletLifetime = LifetimeOf(g);
                 }
+                string sig = "Activate3=" + act3 + " picked=" + _gunName + " v=" + _bulletSpeed.ToString("0") + " guns:" + diag;
+                if (sig != _lastGunDiag || Time.unscaledTime >= _nextGunDiag)
+                {
+                    _lastGunDiag = sig;
+                    _lastAct3 = act3 ? 1 : 0;
+                    _nextGunDiag = Time.unscaledTime + 2f;
+                    L.LogInfo("[GunRing] " + sig);
+                }
             }
             catch (Exception e) { L.LogWarning("[GunRing] gun scan: " + e.Message); }
+        }
+
+        // GunScript 暴露 ActivateFunc（由 ActivationGroup 表达式生成），这是游戏自己的激活结果。
+        // 先读它；再回退到简单表达式的 Activate3 解析。不能只看速度。
+        bool GunActive(object g)
+        {
+            // 0) GunScript._active 的公开读取 IsArmed：游戏每帧按 ActivateFunc 更新，
+            // 比重新调用闭包更接近“这枪现在到底活没活”。
+            try
+            {
+                PropertyInfo ip = g.GetType().GetProperty("IsArmed", BindingFlags.Public | BindingFlags.Instance);
+                if (ip != null) return Convert.ToBoolean(ip.GetValue(g, null));
+            }
+            catch { }
+
+            // 1) 游戏生成的激活函数（最权威）。
+            try
+            {
+                Type t = g.GetType();
+                PropertyInfo p = t.GetProperty("ActivateFunc", BindingFlags.Public | BindingFlags.Instance);
+                if (p != null)
+                {
+                    object v = p.GetValue(g, null);
+                    Func<bool> f = v as Func<bool>;
+                    if (f != null) return f();
+                }
+            }
+            catch { }
+
+            // 2) 直接读 GunData.ActivationGroup，处理本机这种 3 / !Activate3。
+            try
+            {
+                string group = GunGroup(g);
+                if (group.Length > 0)
+                {
+                    bool invert = group.StartsWith("!");
+                    if (invert) group = group.Substring(1).Trim();
+                    if (group.StartsWith("Activate")) group = group.Substring(8);
+                    int n;
+                    if (int.TryParse(group, out n) && _craft != null && _craft.Controls != null)
+                    {
+                        PropertyInfo cp = _craft.Controls.GetType().GetProperty("Activate" + n, BindingFlags.Public | BindingFlags.Instance);
+                        if (cp != null)
+                        {
+                            bool active = Convert.ToBoolean(cp.GetValue(_craft.Controls, null));
+                            return invert ? !active : active;
+                        }
+                    }
+                }
+            }
+            catch { }
+            return true;
+        }
+
+        string GunGroup(object g)
+        {
+            try
+            {
+                PropertyInfo gp = g.GetType().GetProperty("Gun", BindingFlags.Public | BindingFlags.Instance);
+                object data = gp != null ? gp.GetValue(g, null) : null;
+                if (data == null) return "";
+                PropertyInfo ap = data.GetType().GetProperty("ActivationGroup", BindingFlags.Public | BindingFlags.Instance);
+                return ap != null ? (Convert.ToString(ap.GetValue(data, null)) ?? "").Trim() : "";
+            }
+            catch { return ""; }
         }
 
         // 子弹生成时 velocity 里含 Random.insideUnitSphere * Spread，所以散布是"速度单位"
@@ -1479,6 +1603,22 @@ namespace SP2GunRing
             catch { return 0f; }
         }
 
+        // 相机自身也可能带滚转（追尾相机跟着飞机滚）；屏幕 HUD 跟随机体时要减掉相机滚转。
+        static float CameraRollDeg(Camera cam)
+        {
+            if (cam == null) return 0f;
+            try
+            {
+                Transform tr = cam.transform;
+                Vector3 f = tr.forward;
+                Vector3 refUp = Vector3.ProjectOnPlane(Vector3.up, f);
+                Vector3 up = Vector3.ProjectOnPlane(tr.up, f);
+                if (refUp.sqrMagnitude < 0.0001f || up.sqrMagnitude < 0.0001f) return 0f;
+                return -Vector3.SignedAngle(refUp.normalized, up.normalized, f);
+            }
+            catch { return 0f; }
+        }
+
         Vector3 CraftPos()
         {
             return CraftXform().position;
@@ -1608,8 +1748,15 @@ namespace SP2GunRing
                 Vector3 lead = p + v * t;
                 t = Vector3.Distance(muzzle, lead) / _bulletSpeed;
             }
-            _lead = p + v * t;
+            Vector3 rawLead = p + v * t;
             _leadTime = t;
+
+            // 多人目标位置可能跳变/抖动；对提前量点做 lerp，避免环和辅助瞬间抽动。
+            float smooth = CLeadSmooth.Value;
+            if (!_hasLeadSmooth || smooth <= 0.001f) _leadSmooth = rawLead;
+            else _leadSmooth = Vector3.Lerp(_leadSmooth, rawLead, smooth);
+            _hasLeadSmooth = true;
+            _lead = _leadSmooth;
             _angleToLead = Vector3.Angle(AimDir(), _lead - muzzle);
         }
 
@@ -2205,15 +2352,17 @@ namespace SP2GunRing
         void OnGUI()
         {
             if (_banned) { DrawBanScreen(); return; }
+            DrawAssistToggleMsg();
             if (!_on || _craft == null) return;
             Camera cam = ViewCam();
             if (cam == null) return;
 
             DrawAceLabelSafe(cam);
-            DrawCannonSafe(cam);
+            DrawVelocityVector(cam);
 
-            if (!HasTarget || _bulletSpeed <= 10f) return;
             if (_aimingOff) return;
+            DrawCannonSafe(cam);
+            if (!HasTarget || _bulletSpeed <= 10f) return;
             if (COnlySelected.Value && _selectedSource != "player" && _selectedSource != "pod" && _selectedSource != "craftTarget") return;
             {
                 Vector3 aimPt0 = MuzzlePos() + AimDir() * 4000f;
@@ -2297,7 +2446,7 @@ namespace SP2GunRing
             GUI.color = clamped ? Rgb(CClampR, CClampG, CClampB)
                                  : (good ? Rgb(CReadyR, CReadyG, CReadyB) : Rgb(CIdleR, CIdleG, CIdleB));
             Matrix4x4 ringMtx = GUI.matrix;
-            float ringRot = (CRollRotation.Value ? CraftRollDeg() : 0f) + (CFireSpin.Value ? _fireSpinAngle : 0f);
+            float ringRot = (CRollRotation.Value ? CraftRollDeg() - CameraRollDeg(cam) : 0f) + (CFireSpin.Value ? _fireSpinAngle : 0f);
             if (Mathf.Abs(ringRot) > 0.001f) GUIUtility.RotateAroundPivot(ringRot, new Vector2(x, y));
             GUI.DrawTexture(new Rect(x - radius, y - radius, px, px), Reticle(StyleName(), px));
             GUI.matrix = ringMtx;

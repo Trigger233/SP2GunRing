@@ -20,6 +20,41 @@ namespace SP2GunRing
 {
     public partial class GunRingPlugin
     {
+        static float _assistToggleMsgUntil;
+        static GUIStyle _assistToggleStyle;
+
+        internal static void CheckAssistHotkey()
+        {
+            if (_banned || CAssistToggleKey == null) return;
+            try
+            {
+                KeyboardShortcut key = CAssistToggleKey.Value;
+                if (key.MainKey == KeyCode.None) return;
+                if (Input.GetKeyDown(key.MainKey))
+                {
+                    CAssistEnabled.Value = !CAssistEnabled.Value;
+                    _assistToggleMsgUntil = Time.unscaledTime + 1.6f;
+                }
+            }
+            catch { }
+        }
+
+        internal static void DrawAssistToggleMsg()
+        {
+            if (Instance == null || Time.unscaledTime >= _assistToggleMsgUntil) return;
+            if (Event.current != null && Event.current.type != EventType.Repaint) return;
+            if (_assistToggleStyle == null)
+            {
+                _assistToggleStyle = new GUIStyle(GUI.skin.label);
+                _assistToggleStyle.alignment = TextAnchor.MiddleCenter;
+                _assistToggleStyle.fontSize = 24;
+                _assistToggleStyle.fontStyle = FontStyle.Bold;
+                _assistToggleStyle.normal.textColor = Color.white;
+            }
+            string msg = "辅助瞄准：" + (CAssistEnabled.Value ? "开" : "关");
+            GUI.Label(new Rect(Screen.width * 0.3f, Screen.height * 0.18f, Screen.width * 0.4f, 60f), msg, _assistToggleStyle);
+        }
+
         void LateUpdate()
         {
             UpdateFireSpin();

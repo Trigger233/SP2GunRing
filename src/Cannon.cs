@@ -226,7 +226,7 @@ namespace SP2GunRing
             Color old = GUI.color;
             GUI.color = col;
             Matrix4x4 mtx = GUI.matrix;
-            if (CRollRotation.Value) GUIUtility.RotateAroundPivot(CraftRollDeg(), new Vector2(x, y));
+            if (CRollRotation.Value) GUIUtility.RotateAroundPivot(CraftRollDeg() - CameraRollDeg(cam), new Vector2(x, y));
             GUI.DrawTexture(new Rect(x - radius, y - radius, px, px), Reticle(StyleName() == "AceRing" ? "Ring" : StyleName(), px));
             GUI.matrix = mtx;
 
