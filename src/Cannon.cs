@@ -24,32 +24,28 @@ namespace SP2GunRing
         {
             if (_cannonCraft == _craft && Time.unscaledTime < _nextCannonScan) return;
             if (_cannonCraft != _craft) { _cannonCraft = _craft; _cannonLogged = false; }
-            _nextCannonScan = Time.unscaledTime + 1.5f;
+            _nextCannonScan = Time.unscaledTime + 1f;
             _cannon = null;
             _cannonLife = 10f;
             if (_craft == null) return;
+            // 炮环只在当前选中 CannonWeaponSystem 时显示；其他环不动。
+            WeaponSystem selected = null;
             try
             {
-                float best = -1f;
-                CannonScript[] all = _craft.GetComponentsInChildren<CannonScript>(true);
-                for (int i = 0; i < all.Length; i++)
+                WeaponSystem selectedTemp = _craft.TargetingSystem != null ? _craft.TargetingSystem.SelectedWeaponSystem : null;
+                selected = selectedTemp;
+                if (selected != null && !(selected is CannonWeaponSystem)) return;
+            }
+            catch { }
+            try
+            {
+                // 不按初速挑，直接问游戏“这门炮下一次会开哪一门”。
+                CannonWeaponSystem cws = selected as CannonWeaponSystem;
+                if (cws != null)
                 {
-                    if (all[i] == null) continue;
-                    float sp = all[i].ProjectileVelocity;
-                    if (sp > best) { best = sp; _cannon = all[i]; }
-                }
-                // 兜底：有些载具的部件不在 Aircraft 子层级里，直接扫场景里的 CannonScript
-                if (_cannon == null)
-                {
-                    CannonScript[] scene = Resources.FindObjectsOfTypeAll<CannonScript>();
-                    for (int i = 0; i < scene.Length; i++)
-                    {
-                        CannonScript c = scene[i];
-                        if (c == null) continue;
-                        try { if (c.PartScript == null || c.PartScript.Aircraft != _craft) continue; } catch { continue; }
-                        float sp = c.ProjectileVelocity;
-                        if (sp > best) { best = sp; _cannon = c; }
-                    }
+                    WeaponPart next = null;
+                    try { next = cws.NextToFire; } catch { }
+                    _cannon = CannonFromWeaponPart(next);
                 }
             }
             catch (Exception e) { if (CDebugLog.Value) L.LogWarning("[GunRing] cannon scan: " + e.Message); }
@@ -62,6 +58,23 @@ namespace SP2GunRing
                     L.LogInfo("[GunRing] cannon found: " + _cannon.name + " speed=" + _cannon.ProjectileVelocity.ToString("0") + "m/s life=" + _cannonLife.ToString("0.0") + "s");
                 }
             }
+        }
+
+        static CannonScript CannonFromWeaponPart(WeaponPart wp)
+        {
+            if (wp == null) return null;
+            try
+            {
+                CannonScript c = wp.Weapon as CannonScript;
+                if (c != null) return c;
+            }
+            catch { }
+            try
+            {
+                if (wp.Part != null) return wp.Part.GetComponent<CannonScript>();
+            }
+            catch { }
+            return null;
         }
 
         static float CannonLifetime(CannonScript c)

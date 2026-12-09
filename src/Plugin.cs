@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Text;
 using System.Collections;
@@ -116,7 +116,7 @@ namespace SP2GunRing
         }
     }
 
-    [BepInPlugin("sp2.gunring", "SP2 Gun Lead Ring", "0.13.21")]
+    [BepInPlugin("sp2.gunring", "SP2 Gun Lead Ring", "0.13.22")]
     public partial class GunRingPlugin : BaseUnityPlugin
     {
         // Gravy Mod Menu 会扫每个插件的静态字符串字段 GravyMenuTab，
@@ -193,6 +193,8 @@ namespace SP2GunRing
         static ConfigEntry<int> CCannonGravityPct;
         static ConfigEntry<bool> CCannonUseTargetRange;
         static ConfigEntry<float> CCannonGreenAngle;
+
+        // 火箭巢预测环已移除
 
         // Ace Combat 风格目标标签
         static ConfigEntry<bool> CAceLabel;
@@ -437,6 +439,9 @@ namespace SP2GunRing
         float _cannonLife = 10f;
         float _dbgCannonNext;
         float _cannonErrNext;
+
+        // 火箭巢预测已移除
+
         float _aceErrNext;
         static string _aceTeamLogged;
         static Target _aceFriendlyTarget;
@@ -629,6 +634,10 @@ namespace SP2GunRing
             CCannonGreenAngle = Config.Bind("Cannon", "GreenAngle", 1.5f, "炮口与所需弹道方向夹角≤该角度(度)时变绿 / turn green when cannon aim error <= this angle");
             CCannonTrace = Config.Bind("Cannon", "Trace", true, "画理想抛体轨迹虚线 / draw ballistic trail");
             CCannonTraceDots = Config.Bind("Cannon", "TraceDots", 18, new ConfigDescription("轨迹点数 4-60 / trail dots 4-60", new AcceptableValueRange<int>(4, 60)));
+
+            // 火箭巢预测环已移除
+
+
 
             // ---- Ace Combat 风格目标标签 ----
             // 隐藏游戏原来的目标框文字（可选连框一起隐藏），改成：
@@ -1332,6 +1341,7 @@ namespace SP2GunRing
         {
             _bulletSpeed = -1f; _gunName = ""; _gun = null; _muzzleT = null; _spread = 0f; _bulletLifetime = 3f;
             if (_craft == null || _craft.GunManager == null) return;
+        // 注意：这里不按 SelectedWeaponSystem 提前清空机炮数据。
             try
             {
                 FieldInfo fi = typeof(CraftGunManager).GetField("_guns", BindingFlags.NonPublic | BindingFlags.Instance);
@@ -2364,8 +2374,12 @@ namespace SP2GunRing
             DrawCannonSafe(cam);
             if (!HasTarget || _bulletSpeed <= 10f) return;
             if (COnlySelected.Value && _selectedSource != "player" && _selectedSource != "pod" && _selectedSource != "craftTarget") return;
+            // 第三人称环绕时，相机离枪口很远。准心不能固定投影到 4000m：
+            // 必须投到“枪口→提前量点”的真实距离，否则固定距离会产生视差，
+            // 环在纵向上随相机角度/目标距离漂移。
+            float aimDist = Mathf.Clamp(Vector3.Distance(MuzzlePos(), _lead), 50f, 20000f);
             {
-                Vector3 aimPt0 = MuzzlePos() + AimDir() * 4000f;
+                Vector3 aimPt0 = MuzzlePos() + AimDir() * aimDist;
                 Vector3 ch0 = cam.WorldToScreenPoint(aimPt0);
                 if (ch0.z > 0f) { _chScrX = ch0.x; _chScrY = Screen.height - ch0.y; }
             }
@@ -2377,7 +2391,7 @@ namespace SP2GunRing
             bool pinned = CModeInt.Value == 0;
             if (pinned)
             {
-                Vector3 aimPt = MuzzlePos() + AimDir() * 4000f;
+                Vector3 aimPt = MuzzlePos() + AimDir() * aimDist;
                 Vector3 chS = cam.WorldToScreenPoint(aimPt);
                 if (chS.z > 0f)
                 {
@@ -2400,6 +2414,7 @@ namespace SP2GunRing
                                 + " tgt=" + tgx.ToString("0") + "," + tgy.ToString("0")
                                 + " lead=" + ldx.ToString("0") + "," + ldy.ToString("0")
                                 + " d=" + Vector3.Distance(CraftPos(), TargetPos).ToString("0")
+                                + " aimD=" + aimDist.ToString("0")
                                 + " leadOff=" + Vector3.Distance(_lead, TargetPos).ToString("0")
                                 + " ang=" + _angleToLead.ToString("0.0")
                                 + " gunFwd=" + AimDir().ToString() + " camFwd=" + cam.transform.forward.ToString());
@@ -2614,3 +2629,4 @@ namespace SP2GunRing
         }
     }
 }
+

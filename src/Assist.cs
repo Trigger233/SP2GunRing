@@ -22,6 +22,9 @@ namespace SP2GunRing
     {
         static float _assistToggleMsgUntil;
         static GUIStyle _assistToggleStyle;
+        int _lastFireKey;           // 1=FireGuns(Space), 2=FireWeapons(Alt)
+        bool _prevFireGuns;
+        bool _prevFireWeapons;
 
         internal static void CheckAssistHotkey()
         {
@@ -71,39 +74,107 @@ namespace SP2GunRing
             {
                 if (!_craft.IsPrimaryLocalPlayer) return;
                 float gate = Mathf.Clamp(CToggleAssist.Value, 0f, 45f);
-                if (gate <= 0f || _angleToLead > gate)
+                if (gate <= 0f)
                 {
                     _lastAssistYaw = _lastAssistPitch = 0f;
-                _lastAssistRollErr = 0f;
+                    _lastAssistRollErr = 0f;
                     _assistIntYaw = _assistIntPitch = 0f;
                     _lastAssistRoll = 9999f;
                     return;
                 }
                 AircraftControls ctl = _craft.Controls;
                 if (ctl == null) return;
-                if (CAssistMode.Value == 1 && !ctl.FireGuns)
+
+                // FireGuns(空格)=机枪，FireWeapons(Alt)=其他武器（这里用于炮）。
+                // 记录“最后按下”的键，用于 Mode=0 总是开启时决定辅助哪一路。
+                bool fireGuns = ctl.FireGuns;
+                bool fireWeapons = ctl.FireWeapons;
+                if (fireGuns && !_prevFireGuns) _lastFireKey = 1;
+                if (fireWeapons && !_prevFireWeapons && !fireGuns) _lastFireKey = 2;
+                _prevFireGuns = fireGuns;
+                _prevFireWeapons = fireWeapons;
+
+                bool useCannon = false;
+                if (CAssistMode.Value == 1)
+                {
+                    // 按住模式：机枪优先；否则只有按住 FireWeapons 且当前确实有炮才用炮。
+                    if (fireGuns) useCannon = false;
+                    else if (fireWeapons && _cannon != null) useCannon = true;
+                    else
+                    {
+                        _lastAssistYaw = _lastAssistPitch = 0f;
+                        _lastAssistRollErr = 0f;
+                        _assistIntYaw = _assistIntPitch = 0f;
+                        _lastAssistRoll = 9999f;
+                        return;
+                    }
+                }
+                else
+                {
+                    // 总是开启：默认机枪；最后按 Alt 且当前有炮时切炮。
+                    useCannon = _lastFireKey == 2 && _cannon != null;
+                }
+
+                Vector3 desiredWorld;
+                Vector3 currentWorld;
+                float assistAngle;
+                if (useCannon)
+                {
+                    Vector3 cp0, cdir, cown, cg;
+                    float cspeed;
+                    if (!CannonShot(out cp0, out cdir, out cown, out cspeed, out cg)) return;
+                    float ct; Vector3 cAim;
+                    if (!SolveCannonIntercept(cp0, cown, cg, cspeed, TargetPos, TargetVel, _cannonLife, out ct, out cAim)) return;
+                    desiredWorld = cAim;
+                    currentWorld = cdir;
+                    assistAngle = Vector3.Angle(cdir, cAim);
+                }
+                else
+                {
+                    Vector3 toLead = _lead - MuzzlePos();
+                    if (toLead.sqrMagnitude < 1f) return;
+                    desiredWorld = toLead.normalized;
+                    currentWorld = AimDir();
+                    assistAngle = _angleToLead;
+                }
+                if (assistAngle > gate)
                 {
                     _lastAssistYaw = _lastAssistPitch = 0f;
-                _lastAssistRollErr = 0f;
+                    _lastAssistRollErr = 0f;
                     _assistIntYaw = _assistIntPitch = 0f;
                     _lastAssistRoll = 9999f;
                     return;
                 }
 
-                Vector3 toLead = _lead - MuzzlePos();
-                if (toLead.sqrMagnitude < 1f) return;
-                Vector3 leadLocal = CraftXform().InverseTransformDirection(toLead.normalized);
-                Vector3 gunLocal = CraftXform().InverseTransformDirection(AimDir()).normalized;
+                Vector3 leadLocal = CraftXform().InverseTransformDirection(desiredWorld).normalized;
+                Vector3 gunLocal = CraftXform().InverseTransformDirection(currentWorld).normalized;
 
                 // 飞机坐标系：x=右，y=上，z=前。
-                // 机枪可能有机体安装偏角，所以用“枪口方向”与“预瞄方向”的差，
-                // 而不是默认枪口=机头；这样辅助会把机炮实际指向拉到预瞄点。
+                // 机枪/炮可能有机体安装偏角，所以用“实际炮口方向”与“预瞄方向”的差，
+                // 而不是默认枪口=机头；这样辅助会把炮口实际指向拉到预瞄点。
                 float gunYaw = Mathf.Atan2(gunLocal.x, gunLocal.z);
                 float gunPitch = -Mathf.Atan2(gunLocal.y, Mathf.Sqrt(gunLocal.x * gunLocal.x + gunLocal.z * gunLocal.z));
                 float leadYaw = Mathf.Atan2(leadLocal.x, leadLocal.z);
                 float leadPitch = -Mathf.Atan2(leadLocal.y, Mathf.Sqrt(leadLocal.x * leadLocal.x + leadLocal.z * leadLocal.z));
-                float yawErr = leadYaw - gunYaw;
-                float pitchErr = leadPitch - gunPitch;
+                float yawErr;
+                float pitchErr;
+
+                // 无偏置的枪继续走原来的 yaw/pitch 差值，已验证过。
+                // 有偏置时，直接减 yaw/pitch 会把两个轴的耦合算错，表现就是抬头/低头。
+                // 用枪到预瞄点的三维旋转轴在机体坐标系里的分量，得到真正的 yaw/pitch 修正。
+                float gunOffset = Vector3.Angle(CraftXform().forward, currentWorld);
+                if (gunOffset > 0.25f)
+                {
+                    Vector3 rot = Vector3.Cross(gunLocal, leadLocal);
+                    float dot = Mathf.Clamp(Vector3.Dot(gunLocal, leadLocal), -1f, 1f);
+                    yawErr = Mathf.Atan2(rot.y, dot);
+                    pitchErr = Mathf.Atan2(rot.x, dot);
+                }
+                else
+                {
+                    yawErr = leadYaw - gunYaw;
+                    pitchErr = leadPitch - gunPitch;
+                }
                 float dt = Mathf.Max(0.001f, Time.deltaTime);
                 float yawD = (yawErr - _lastAssistYaw) / dt;
                 float pitchD = (pitchErr - _lastAssistPitch) / dt;

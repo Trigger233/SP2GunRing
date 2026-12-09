@@ -10,7 +10,8 @@ A gun lead indicator + cannon ballistic predictor for SimplePlanes 2 (BepInEx / 
 - 自动读取机上初速最快的机枪，按真实弹道方向（`PartScript.transform.forward`）计算提前量
 - 锁定目标后，在准心旁边显示提前量环；把环压在敌机上即代表机头已对准提前量，开火即可命中
 - 环的颜色随状态变化：未对准 / 可开火 / 提前量超限
-- **炮弹预测环（v0.8.0 新增）**：自动找机上初速最快的 `CannonScript` 火炮，按理想抛体运动（只受重力、无空气阻力）解算刚体弹丸；锁定目标时同时计算目标提前量与重力下坠，环=把机头拉到所需弹道方向后目标会出现在的位置；没锁目标时按固定距离显示当前炮弹落点，并用虚线画出抛物线弹道
+- **炮弹预测环**：自动锁定当前选中 `CannonWeaponSystem` 的 `NextToFire` 火炮（不是按初速挑），按理想抛体运动（只受重力、无空气阻力）解算刚体弹丸；锁定目标时同时计算目标提前量与重力下坠，环=把机头拉到所需弹道方向后目标会出现在的位置；没锁目标时按固定距离显示当前炮弹落点，并用虚线画出抛物线弹道
+- **炮环只在选中炮时显示**；炮环辅助瞄准：模式0按最后按键（空格=机枪 / Alt=炮），模式1按住时启用且机枪优先
 - **Ace Combat 风格目标标签（v0.9.0 新增）**：瞄准模式开启时，锁定/选中目标显示「距离 / 机体名 / 操作者名」三行，未选中的目标只显示简单方框；选中目标可离散闪烁；敌方红色、友方浅蓝、中立绿色，字号和颜色可调
 - 命中反馈：四段短线围成空心 X（FPS 式）+ 上方 HIT 字样 + hit.wav 音效，文字可自定义
 - 命中判定同时覆盖网络玩家与本地 AI 机（单人模式也可用）
@@ -21,7 +22,8 @@ A gun lead indicator + cannon ballistic predictor for SimplePlanes 2 (BepInEx / 
 - Reads the fastest muzzle velocity gun on your craft and solves the lead using the real bullet direction
 - Draws a lead ring next to the crosshair; putting the ring on the target means your nose is on the lead point
 - Colour states: not aligned / ready to fire / offset clamped
-- **Cannon ballistic ring (new in v0.8.0)**: finds the fastest `CannonScript` cannon and solves its rigidbody projectile as ideal projectile motion (gravity only, no drag). With a locked target it adds both target lead and gravity drop; the ring marks where the target will appear once the nose is pulled onto the required ballistic direction. Without a target it draws the predicted impact point at a fixed range plus a dotted parabolic trail
+- **Cannon ballistic ring**: uses the selected `CannonWeaponSystem`'s `NextToFire` cannon (not the fastest muzzle velocity). With a locked target it adds both target lead and gravity drop; the ring marks where the target will appear once the nose is pulled onto the required ballistic direction. Without a target it draws the predicted impact point at a fixed range plus a dotted parabolic trail
+- **Cannon ring is shown only while a cannon weapon system is selected**; cannon aim assist uses the last fire key in mode 0 (Space=guns / Alt=cannon) and hold-to-assist in mode 1 with guns taking priority
 - **Ace Combat style target label (new in v0.9.0)**: only while targeting mode is on. The selected target shows distance / aircraft type / operator; unselected targets are reduced to simple boxes; the selected target can blink discretely. Enemy red, friendly light blue, neutral green; font sizes and colours configurable
 - Hit feedback: FPS-style X made of four non-crossing segments, a configurable HIT label above it and hit.wav
 - Works for both networked players and local AI aircraft (single-player included)
@@ -32,9 +34,9 @@ A gun lead indicator + cannon ballistic predictor for SimplePlanes 2 (BepInEx / 
 ## 安装 / Install
 
 1. 游戏自带 BepInEx 5.4.x，无需另装 / The game ships with BepInEx, nothing else to install
-2. 下载 `bin/SP2GunRing-v0.9.0.zip`，解压到游戏根目录合并覆盖：
+2. 下载 `bin/SP2GunRing-v0.13.22.zip`，解压到游戏根目录合并覆盖：
    `...\steamapps\common\SimplePlanes 2\`
-   Download `bin/SP2GunRing-v0.9.0.zip` and extract it into the game root folder
+   Download `bin/SP2GunRing-v0.13.22.zip` and extract it into the game root folder
 3. 启动游戏，进入飞行场景即可 / Launch the game and enter a flight scene
 
 ## 用法 / Usage
@@ -51,13 +53,13 @@ Lock a target and a ring appears near the crosshair:
 - ready colour (green) – nose is on the lead point, fire now
 - clamped colour (orange) – required lead exceeds `MaxOffsetPx`, get closer or turn in
 
-炮弹预测环（v0.8.0）：
-- 机上装了 Cannon 火炮时，自动出现天蓝色预测环和虚线弹道
+炮弹预测环：
+- 只在当前选中炮（`CannonWeaponSystem`）时出现，自动取 `NextToFire` 那门炮
 - 锁定目标时：环 = 把机头拉到所需弹道方向后目标会出现的位置；把目标压在环上、环变绿时开火即可命中（已含目标提前量与重力下坠）
 - 未锁定目标时：环 = 当前炮口方向在 `Range` 距离上的炮弹落点，虚线是理想抛物线
 
-Cannon ballistic ring (v0.8.0):
-- Appears automatically when the craft carries Cannon parts (cyan ring + dotted trail)
+Cannon ballistic ring:
+- Appears only while a cannon weapon system is selected, and uses its `NextToFire` cannon
 - With a locked target: the ring marks where the target will appear once the nose is on the required ballistic direction; put the target on the ring and fire when it turns green (target lead + gravity drop included)
 - Without a target: the ring is the impact point of the current barrel direction at `Range`; the dotted line is the ideal parabola
 
